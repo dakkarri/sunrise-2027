@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>sunrise.py — 2027</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;height:100vh;width:auto;max-width:100vw;max-height:100vh}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="1080" height="1920"></canvas></div>
+<script>
+'use strict';
+/* sunrise.py in a browser — every pixel of the scene is a character.
+   Idea: the sun is the zero of the year. It sets, night comes, then it
+   rises back into the zero slot and the day spreads out from it. */
+const CFG = {
+  handle: 'ziad',
+  file: 'sunrise.py',
+  from: '2026',
+  to: '2027',
+  headline: 'happy new year',
+  message: 'a new light a new light a new light a new light a new light a new light ',
+  duration: 11.0
+};
+
+const W = 1080, H = 1920, SCENE_H = 1456, MW = W / 2, MH = SCENE_H / 2;
+const cvs = document.getElementById('c');
+const ctx = cvs.getContext('2d', { alpha: false });
+
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const smooth = (t, a, b) => { const x = clamp((t - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, k) => a + (b - a) * k;
+function hash2(x, y) { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); }
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+function fbm(x, y) { let s = 0, a = .5, f = 1; for (let i = 0; i < 4; i++) { s += a * vnoise(x * f, y * f); f *= 2; a *= .5; } return s; }
+
+/* ---------- layout ---------- */
+const DIGIT_Y = SCENE_H * 0.405, DIGIT_PX = 300, SLOT_W = W * 0.208;
+const SLOT_X = [0, 1, 2, 3].map(i => W / 2 + (i - 1.5) * SLOT_W);
+const ZERO_SLOT = 1;
+const VH = 0.552, HORIZON_Y = SCENE_H * VH;
+const SUN_R = 112;
+const HEAD_Y = DIGIT_Y - DIGIT_PX * 0.66;
+
+/* ---------- palettes ---------- */
+const NIGHT = { top: [10, 3, 12], mid: [48, 10, 28], hor: [126, 26, 46], sea: [22, 4, 12] };
+const DAWN  = { top: [66, 82, 138], mid: [212, 136, 150], hor: [255, 203, 148], sea: [150, 120, 140] };
+const DAY   = { top: [92, 152, 210], mid: [198, 196, 216], hor: [255, 228, 188], sea: [142, 180, 202] };
+function pal(k, day) {
+  if (day < .5) { const q = day * 2; return [mix(NIGHT[k][0], DAWN[k][0], q), mix(NIGHT[k][1], DAWN[k][1], q), mix(NIGHT[k][2], DAWN[k][2], q)]; }
+  const q = (day - .5) * 2;
+  return [mix(DAWN[k][0], DAY[k][0], q), mix(DAWN[k][1], DAY[k][1], q), mix(DAWN[k][2], DAY[k][2], q)];
+}
+
+/* ---------- timeline ---------- */
+function sunH(t) {
+  if (t < 1.90) return 1;
+  if (t < 2.55) return 1 - smooth(t, 1.90, 2.55);
+  if (t < 4.55) return smooth(t, 2.55, 4.55);
+  if (t < 8.90) return 1;
+  if (t < 10.30) return 1 - smooth(t, 8.90, 10.30);
+  return smooth(t, 10.55, 11.0);
+}
+function yearAt(t) { return t < 1.90 ? CFG.from : CFG.to; }
+function dayAt(t) { return smooth(t, 2.55, 4.55) * (1 - smooth(t, 8.90, 10.30)); }
+
+/* ---------- masks (digits, headline, silhouettes) ---------- */
+function newMask() { const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH; const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, MW, MH); g.scale(.5, .5); g.fillStyle = '#fff'; return { cv, g }; }
+function toField(cv) {
+  const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+  const out = new Float32Array(cv.width * cv.height);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4] / 255;
+  return out;
+}
+function yearMask(y) {
+  const m = newMask(), g = m.g;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold ' + DIGIT_PX + 'px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  for (let i = 0; i < 4; i++) { if (i === ZERO_SLOT) continue; g.fillText(y[i], SLOT_X[i], DIGIT_Y); }
+  return toField(m.cv);
+}
+function headMask() {
+  const m = newMask(), g = m.g;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  try { g.letterSpacing = '5px'; } catch (e) {}
+  g.font = 'bold 66px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  g.fillText(CFG.headline, W / 2, HEAD_Y);
+  return toField(m.cv);
+}
+function figure(g, cx, base, s) {
+  const hgt = 205 * s, r = 23 * s;
+  g.beginPath(); g.ellipse(cx, base - hgt + r, r * .92, r * 1.04, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath();
+  g.moveTo(cx - r * 1.95, base);
+  g.quadraticCurveTo(cx - r * 1.55, base - hgt * .62, cx - r * 1.12, base - hgt + r * 2.35);
+  g.quadraticCurveTo(cx, base - hgt + r * 1.02, cx + r * 1.12, base - hgt + r * 2.35);
+  g.quadraticCurveTo(cx + r * 1.55, base - hgt * .62, cx + r * 1.95, base);
+  g.closePath(); g.fill();
+}
+function silMask() {
+  const m = newMask(), g = m.g;
+  const top = SCENE_H * 0.893;
+  const hillY = x => top + Math.sin(x * 0.0042) * 13 - 26 * Math.exp(-Math.pow((x - W * .5) / 320, 2));
+  g.beginPath(); g.moveTo(0, SCENE_H);
+  for (let x = 0; x <= W; x += 6) g.lineTo(x, hillY(x));
+  g.lineTo(W, SCENE_H); g.closePath(); g.fill();
+  figure(g, W * .448, hillY(W * .448) + 12, 1.0);
+  figure(g, W * .566, hillY(W * .566) + 12, .9);
+  return toField(m.cv);
+}
+function silCanvas() {
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = SCENE_H;
+  const g = cv.getContext('2d'); g.fillStyle = '#0a0714';
+  const top = SCENE_H * 0.893;
+  const hillY = x => top + Math.sin(x * 0.0042) * 13 - 26 * Math.exp(-Math.pow((x - W * .5) / 320, 2));
+  g.beginPath(); g.moveTo(0, SCENE_H);
+  for (let x = 0; x <= W; x += 6) g.lineTo(x, hillY(x));
+  g.lineTo(W, SCENE_H); g.closePath(); g.fill();
+  figure(g, W * .448, hillY(W * .448) + 12, 1.0);
+  figure(g, W * .566, hillY(W * .566) + 12, .9);
+  return cv;
+}
+const MASK = { y26: yearMask(CFG.from), y27: yearMask(CFG.to), head: headMask(), sil: silMask() };
+const SIL_CV = silCanvas();
+function look(field, u, v) {
+  const x = Math.min(MW - 1, Math.max(0, Math.round(u * MW)));
+  const y = Math.min(MH - 1, Math.max(0, Math.round(v * MH)));
+  return field[y * MW + x];
+}
+
+/* ---------- sky, sea, sun ---------- */
+function sunGeom(t) {
+  const h = sunH(t);
+  return { x: SLOT_X[ZERO_SLOT], y: mix(HORIZON_Y, DIGIT_Y, h), r: SUN_R * (.62 + .38 * h), h };
+}
+function revealAt(u, v, t, sun) {
+  const r = Math.hypot((u * W - sun.x) / W, (v * SCENE_H - sun.y) / SCENE_H * 1.05);
+  const R = smooth(t, 2.55, 4.55) * 1.45 * (1 - smooth(t, 8.90, 10.30));
+  const edge = (fbm(u * 17 + 3, v * 17 + 11) - .5) * .16 + (fbm(u * 41, v * 41) - .5) * .07;
+  return 1 - smooth(r, R + edge - .025, R + edge + .025);
+}
+function scene(u, v, t, S, day) {
+  const col = [0, 0, 0];
+  let b = 0, region = 0;
+  const sun = S.sun, dl = day * revealAt(u, v, t, sun);
+  const dx = u * W - sun.x, dy = v * SCENE_H - sun.y, d = Math.hypot(dx, dy);
+  if (v < VH) {
+    const k = Math.pow(v / VH, 1.1);
+    const top = pal('top', dl), mid = pal('mid', dl), hor = pal('hor', dl);
+    for (let c = 0; c < 3; c++) col[c] = k < .62 ? mix(top[c], mid[c], k / .62) : mix(mid[c], hor[c], (k - .62) / .38);
+    b = (col[0] * .3 + col[1] * .58 + col[2] * .12) / 255;
+    if (dl > .01) {
+      const cl = cloudField(u, v, t) * dl;
+      if (cl > .01) {
+        b = mix(b, .98, cl * .9);
+        for (let c = 0; c < 3; c++) col[c] = mix(col[c], [255, 248, 252][c], cl * .92);
+      }
+    }
+    if (dl < .55) {
+      const h = hash2(Math.floor(u * 430), Math.floor(v * 430));
+      if (h > .9974) { b = Math.max(b, .9 * (1 - dl * 1.7)); for (let c = 0; c < 3; c++) col[c] = 240; }
+    }
+  } else {
+    const k = (v - VH) / (1 - VH);
+    const base = pal('sea', dl);
+    const band = .45 + .55 * (.5 + .5 * Math.sin(v * 26 + fbm(u * 3.5, v * 7) * 2.4));
+    const streak = .6 + .5 * hash2(Math.floor(v * 150), 7);
+    const fade = 1 - .38 * k;
+    for (let c = 0; c < 3; c++) col[c] = base[c] * (.46 + .58 * band * streak * fade);
+    b = (.46 + .54 * band * streak * fade) * (.18 + .8 * dl);
+    const gx = Math.abs(u * W - sun.x) / (W * (.06 + .16 * k));
+    if (gx < 1) {
+      const sh = Math.pow(1 - gx, 1.4) * (.35 + .65 * Math.abs(Math.sin(v * 120 + fbm(u * 9, v * 40 + t * .5) * 5))) * (.35 + .65 * sun.h);
+      b = Math.min(1, b + sh * .75);
+      for (let c = 0; c < 3; c++) col[c] = mix(col[c], [255, 236, 190][c], sh * .85);
+    }
+  }
+  const glow = Math.exp(-Math.pow(Math.max(0, d - sun.r) / (sun.r * .5), 2)) * .22 * (.3 + .7 * sun.h);
+  b += glow;
+  for (let c = 0; c < 3; c++) col[c] = mix(col[c], [255, 186, 112][c], glow * .8);
+  if (d < sun.r + 1) {
+    const disk = 1 - smooth(d, sun.r - 2, sun.r + 1);
+    b = Math.max(b, disk * .95);
+    const core = 1 - smooth(d, sun.r * .1, sun.r * .95);
+    for (let c = 0; c < 3; c++) col[c] = mix(mix(col[c], [255, 164, 104][c], disk), [255, 248, 226][c], core * .95);
+    region = 2;
+  }
+  return { b: clamp(b, 0, 1), col, region };
+}
+function cloudField(u, v, t) {
+  let s = 0;
+  const cs = [[.16, .17, .30, .060], [.54, .11, .34, .075], [.88, .24, .28, .055], [.38, .33, .38, .045]];
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i];
+    const cx = ((c[0] + t * .008 * (1 + i * .5)) % 1.3) - .15;
+    const dx = (u - cx) / c[2], dy = (v - c[1]) / c[3];
+    const q = Math.exp(-(dx * dx * 1.5 + dy * dy * 1.5));
+    s += q * (.55 + .85 * fbm(u * 8 + i * 9, v * 13 + i * 5));
+  }
+  return clamp((s - .28) * 1.5, 0, 1);
+}
+
+/* ---------- character grid ---------- */
+const FONT = 'bold 18px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+ctx.font = FONT;
+const CELL_W = Math.ceil(ctx.measureText('M').width);
+const CELL_H = 12.5;
+const COLS = Math.floor(W / CELL_W), ROWS = Math.floor(SCENE_H / CELL_H);
+const MSG = CFG.message, SUNW = 'sun sun sun ', SIL = ' . \u00b7 ';
+const colorCache = new Map();
+function css(key) {
+  let v = colorCache.get(key);
+  if (v) return v;
+  const r = (key >> 10 & 31) * 8, g = (key >> 5 & 31) * 8, b = (key & 31) * 8;
+  v = 'rgb(' + r + ',' + g + ',' + b + ')';
+  colorCache.set(key, v); return v;
+}
+function inkColor(day) { return [mix(30, 24, day), mix(4, 18, day), mix(12, 56, day)]; }
+
+let bgCanvas = null, bgCtx = null, bgImg = null;
+const CHAR = new Array(COLS * ROWS), KEYA = new Int32Array(COLS * ROWS);
+function ensureBg() {
+  if (bgCanvas) return;
+  bgCanvas = document.createElement('canvas'); bgCanvas.width = COLS; bgCanvas.height = ROWS;
+  bgCtx = bgCanvas.getContext('2d'); bgImg = bgCtx.createImageData(COLS, ROWS);
+}
+function drawScene(t) {
+  const day = dayAt(t), S = { sun: sunGeom(t) };
+  const ym = t < 1.9 ? MASK.y26 : MASK.y27;
+  const headA = smooth(t, 4.3, 5.5) * (1 - smooth(t, 8.5, 9.3));
+  const yr = yearAt(t) + ' ';
+  const ink = inkColor(day);
+  ensureBg();
+  const bd = bgImg.data;
+  for (let j = 0; j < ROWS; j++) {
+    const y = (j + .5) * CELL_H, v = y / SCENE_H;
+    for (let i = 0; i < COLS; i++) {
+      const u = (i + .5) * CELL_W / W, o = (j * COLS + i) * 4, n = j * COLS + i;
+      const sc = scene(u, v, t, S, day);
+      let col = sc.col, b = sc.b, ramp = MSG, rb = b, tc = null;
+      const sil = look(MASK.sil, u, v) > .5;
+      if (sil) { col = [12, 9, 20]; tc = [8, 6, 14]; ramp = SIL; rb = 0; b = 0; }
+      else if (look(ym, u, v) > .5) { tc = ink; ramp = yr; rb = hash2(i * 1.7, j * 2.3); b = .05; }
+      else if (sc.region === 2) { ramp = SUNW; rb = hash2(i * 4.4, j * 6.6); }
+      bd[o] = col[0]; bd[o + 1] = col[1]; bd[o + 2] = col[2]; bd[o + 3] = 255;
+      if (!tc) { const w = .1 + .32 * b; tc = [mix(col[0], 255, w), mix(col[1], 255, w), mix(col[2], 255, w)]; }
+      const jit = .035 * Math.sin(i * .55) + .02 * Math.sin(j * .8) + (hash2(i * 12.9, j * 78.2) - .5) * .015;
+      CHAR[n] = ramp[Math.floor(clamp(rb + jit, 0, .999) * (ramp.length - 1))];
+      KEYA[n] = (tc[0] > 255 ? 31 : tc[0] >> 3) << 10 | (tc[1] > 255 ? 31 : tc[1] >> 3) << 5 | (tc[2] > 255 ? 31 : tc[2] >> 3);
+    }
+  }
+  bgCtx.putImageData(bgImg, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(bgCanvas, 0, 0, W, SCENE_H);
+  ctx.drawImage(SIL_CV, 0, 0);
+  const sp = S.sun;
+  const grd = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r * 1.04);
+  grd.addColorStop(0, 'rgba(255,251,238,0.98)');
+  grd.addColorStop(.72, 'rgba(255,244,216,0.96)');
+  grd.addColorStop(.93, 'rgba(255,196,138,0.92)');
+  grd.addColorStop(1, 'rgba(255,178,124,0.55)');
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r * 1.04, 0, 6.2832); ctx.fill();
+  ctx.textBaseline = 'middle';
+  ctx.font = FONT;
+  for (let j = 0; j < ROWS; j++) {
+    const y = (j + .5) * CELL_H;
+    let key = -1, str = '', x0 = 0;
+    for (let i = 0; i <= COLS; i++) {
+      const n = j * COLS + i, ck = i < COLS ? KEYA[n] : -2, ch = i < COLS ? CHAR[n] : ' ';
+      if (i === 0) { key = ck; str = ch; x0 = 0; continue; }
+      if (ck === key && i < COLS) { str += ch; }
+      else {
+        ctx.fillStyle = css(key);
+        ctx.fillText(str, x0 * CELL_W, y);
+        key = ck; str = ch; x0 = i;
+      }
+    }
+  }
+  if (headA > .02) {
+    ctx.save();
+    ctx.globalAlpha = headA;
+    ctx.font = 'bold 64px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    try { ctx.letterSpacing = '7px'; } catch (e) {}
+    ctx.fillStyle = 'rgb(' + (ink[0] | 0) + ',' + (ink[1] | 0) + ',' + (ink[2] | 0) + ')';
+    ctx.fillText(CFG.headline, W / 2, HEAD_Y);
+    ctx.restore();
+    ctx.textAlign = 'left';
+  }
+}
+
+/* ---------- code panel ---------- */
+const CODE = [
+  '# sunrise.py - every pixel of the frame is a character',
+  'import numpy as np',
+  'from PIL import Image, ImageDraw, ImageFont',
+  '',
+  'W, H, CELL = 1080, 1456, 15',
+  'FROM, TO = "2026", "2027"',
+  'TEXT = "a new light " * 6',
+  'FONT = ImageFont.truetype("mono.ttf", 20)',
+  '',
+  'def ease(t, a, b):',
+  '    x = np.clip((t - a) / (b - a), 0, 1)',
+  '    return x * x * (3 - 2 * x)',
+  '',
+  'def zero(text):',
+  '    return text.index("0")',
+  '',
+  'def year(t):',
+  '    return FROM if t < 1.9 else TO',
+  '',
+  'def sun(t):',
+  '    if t < 1.90: return 1.0',
+  '    if t < 2.55: return 1 - ease(t, 1.90, 2.55)',
+  '    if t < 4.55: return ease(t, 2.55, 4.55)',
+  '    if t < 8.90: return 1.0',
+  '    return 1 - ease(t, 8.90, 10.30)',
+  '',
+  'def day(t):',
+  '    return ease(t, 2.55, 4.55) * (1 - ease(t, 8.90, 10.30))',
+  '',
+  'def reveal(u, v, t):',
+  '    r = np.hypot(u - 0.5, (v - 0.45) * 0.6)',
+  '    edge = fbm(u * 7, v * 7) * 0.10',
+  '    return r < ease(t, 2.55, 4.55) * 1.4 + edge',
+  '',
+  'def glyph(b, text):',
+  '    i = int(np.clip(b, 0, 0.999) * (len(text) - 1))',
+  '    return text[i]',
+  '',
+  'def draw(t):',
+  '    frame = Image.new("RGB", (W, H))',
+  '    for j in range(rows):',
+  '        for i in range(cols):',
+  '            b, col = light(i, j, t)',
+  '            ch = glyph(b, TEXT)',
+  '            frame.putpixel((i, j), tint(col, b))',
+  '    return frame',
+  '',
+  'for n in range(330):',
+  '    draw(n / 30).save("frame_%03d.png" % n)'
+];
+const KEY = [[0, 11], [1.15, 14], [1.95, 17], [2.6, 21], [4.5, 27], [5.4, 31], [8.9, 36], [10.2, 41], [11, 41]];
+function activeLine(t) {
+  for (let i = 1; i < KEY.length; i++) if (t < KEY[i][0]) { const a = KEY[i - 1], b = KEY[i]; return Math.round(mix(a[1], b[1], (t - a[0]) / (b[0] - a[0]))); }
+  return KEY[KEY.length - 1][1];
+}
+const PALETTE = { kw: '#d98a4a', num: '#d98a4a', str: '#9ec77f', fn: '#e8e8e8', cm: '#6f6f78', txt: '#d6d6dc', line: '#6b6b76' };
+function paintLine(g, s, x, y) {
+  const re = /(#[^\n]*)|("(?:[^"\\]|\\.)*")|(\b(?:def|return|if|import|from|for|in|range)\b)|(\b\d+(?:\.\d+)?\b)|(\b[a-zA-Z_]\w*(?=\())/g;
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) { g.fillStyle = PALETTE.txt; g.fillText(s.slice(last, m.index), x + last * CHW, y); }
+    g.fillStyle = m[1] ? PALETTE.cm : m[2] ? PALETTE.str : m[3] ? PALETTE.kw : m[4] ? PALETTE.num : PALETTE.fn;
+    g.fillText(m[0], x + m.index * CHW, y);
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) { g.fillStyle = PALETTE.txt; g.fillText(s.slice(last), x + last * CHW, y); }
+}
+
+/* ---------- panel + loop ---------- */
+const PFONT = '22px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+ctx.font = PFONT;
+const CHW = ctx.measureText('M').width;
+const LH = 34, VIS = 9, CODE_Y = SCENE_H + 118;
+function fnName(line) {
+  for (let i = line; i >= 0; i--) { const m = /^def\s+(\w+)/.exec(CODE[i]); if (m) return m[1] + '()'; }
+  return 'main()';
+}
+function drawPanel(t) {
+  ctx.fillStyle = '#08080a'; ctx.fillRect(0, SCENE_H, W, H - SCENE_H);
+  ctx.fillStyle = '#1c1c22'; ctx.fillRect(0, SCENE_H, W, 2);
+  ctx.font = PFONT; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const sun = Math.round(sunH(t) * 100);
+  ctx.fillStyle = '#7f7f8c'; ctx.fillText(t.toFixed(1) + 's', 118, SCENE_H + 44);
+  ctx.fillStyle = '#e6e6ee'; ctx.fillText('sun ' + sun + '%', 214, SCENE_H + 44);
+  ctx.fillStyle = '#e6e6ee'; ctx.fillText('year ' + yearAt(t), 380, SCENE_H + 44);
+  ctx.fillStyle = '#c8c8d4'; ctx.fillText('@' + CFG.handle + ' / ' + CFG.file, 118, SCENE_H + 86);
+  const act = activeLine(t);
+  ctx.fillStyle = '#6f6f7c';
+  ctx.fillText('\u00b7  ' + fnName(act), 118 + (('@' + CFG.handle + ' / ' + CFG.file).length + 2) * CHW, SCENE_H + 86);
+  const top = clamp(act - 4, 0, CODE.length - VIS);
+  const ti = Math.floor(top), fr = top - ti;
+  for (let k = 0; k < VIS; k++) {
+    const idx = ti + k;
+    if (idx >= CODE.length) break;
+    const y = CODE_Y + (k - fr) * LH;
+    if (y < SCENE_H + 108 || y > H - 20) continue;
+    if (idx === act) {
+      ctx.fillStyle = 'rgba(255,214,102,0.14)'; ctx.fillRect(0, y - LH / 2, W, LH);
+      ctx.fillStyle = '#ffd666'; ctx.fillRect(0, y - LH / 2, 7, LH);
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = idx === act ? '#b9a86a' : '#5b5b66';
+    ctx.fillText(String(idx + 1), 96, y);
+    ctx.textAlign = 'left';
+    paintLine(ctx, CODE[idx], 118, y);
+  }
+}
+function draw(t) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  drawScene(t);
+  drawPanel(t);
+}
+const QS = new URLSearchParams(location.search);
+const FT = QS.has('t') ? parseFloat(QS.get('t')) : null;
+let t0 = null;
+function frame(now) {
+  if (t0 === null) t0 = now;
+  draw(FT !== null ? FT : ((now - t0) / 1000) % CFG.duration);
+  requestAnimationFrame(frame);
+}
+if (FT !== null) { draw(FT); } else { requestAnimationFrame(frame); }
+window.__draw = draw;
+</script>
+</body>
+</html>
