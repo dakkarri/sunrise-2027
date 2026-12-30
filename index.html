@@ -23,6 +23,7 @@ const CFG = {
   from: '2026',
   to: '2027',
   headline: 'happy new year',
+  headline2: '"زهرة الجزائر"',
   message: 'a new light a new light a new light a new light a new light a new light ',
   duration: 11.0
 };
@@ -49,7 +50,7 @@ const SLOT_X = [0, 1, 2, 3].map(i => W / 2 + (i - 1.5) * SLOT_W);
 const ZERO_SLOT = 1;
 const VH = 0.552, HORIZON_Y = SCENE_H * VH;
 const SUN_R = 112;
-const HEAD_Y = DIGIT_Y - DIGIT_PX * 0.66;
+const HEAD_Y = DIGIT_Y - DIGIT_PX * 0.78, HEAD2_Y = HEAD_Y + 74;
 
 /* ---------- palettes ---------- */
 const NIGHT = { top: [10, 3, 12], mid: [48, 10, 28], hor: [126, 26, 46], sea: [22, 4, 12] };
@@ -287,13 +288,21 @@ function drawScene(t) {
     }
   }
   if (headA > .02) {
+    const inkCss = 'rgb(' + (ink[0] | 0) + ',' + (ink[1] | 0) + ',' + (ink[2] | 0) + ')';
     ctx.save();
     ctx.globalAlpha = headA;
-    ctx.font = 'bold 64px "Helvetica Neue", Helvetica, Arial, sans-serif';
     ctx.textAlign = 'center';
-    try { ctx.letterSpacing = '7px'; } catch (e) {}
-    ctx.fillStyle = 'rgb(' + (ink[0] | 0) + ',' + (ink[1] | 0) + ',' + (ink[2] | 0) + ')';
+    ctx.fillStyle = inkCss;
+    ctx.font = 'bold 56px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    try { ctx.letterSpacing = '6px'; } catch (e) {}
     ctx.fillText(CFG.headline, W / 2, HEAD_Y);
+    try { ctx.letterSpacing = '0px'; } catch (e) {}
+    if (CFG.headline2) {
+      ctx.direction = 'rtl';
+      ctx.font = 'bold 62px "Noto Kufi Arabic", "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(CFG.headline2, W / 2, HEAD2_Y);
+      ctx.direction = 'ltr';
+    }
     ctx.restore();
     ctx.textAlign = 'left';
   }
