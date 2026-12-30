@@ -25,7 +25,7 @@ const CFG = {
   headline: 'happy new year',
   headline2: '"زهرة الجزائر"',
   message: 'a new light a new light a new light a new light a new light a new light ',
-  duration: 11.0
+  duration: 16.6
 };
 
 const W = 1080, H = 1920, SCENE_H = 1456, MW = W / 2, MH = SCENE_H / 2;
@@ -64,15 +64,17 @@ function pal(k, day) {
 
 /* ---------- timeline ---------- */
 function sunH(t) {
-  if (t < 1.90) return 1;
-  if (t < 2.55) return 1 - smooth(t, 1.90, 2.55);
-  if (t < 4.55) return smooth(t, 2.55, 4.55);
-  if (t < 8.90) return 1;
-  if (t < 10.30) return 1 - smooth(t, 8.90, 10.30);
-  return smooth(t, 10.55, 11.0);
+  if (t < 2.60) return 1;
+  if (t < 3.70) return 1 - smooth(t, 2.60, 3.70);
+  if (t < 4.35) return 0;
+  if (t < 7.50) return smooth(t, 4.35, 7.50);
+  if (t < 12.30) return 1;
+  if (t < 14.70) return 1 - smooth(t, 12.30, 14.70);
+  if (t < 15.70) return 0;
+  return smooth(t, 15.70, 16.6);
 }
-function yearAt(t) { return t < 1.90 ? CFG.from : CFG.to; }
-function dayAt(t) { return smooth(t, 2.55, 4.55) * (1 - smooth(t, 8.90, 10.30)); }
+function yearAt(t) { return t < 2.60 ? CFG.from : CFG.to; }
+function dayAt(t) { return smooth(t, 4.35, 7.50) * (1 - smooth(t, 12.30, 14.70)); }
 
 /* ---------- masks (digits, headline, silhouettes) ---------- */
 function newMask() { const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH; const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, MW, MH); g.scale(.5, .5); g.fillStyle = '#fff'; return { cv, g }; }
@@ -145,7 +147,7 @@ function sunGeom(t) {
 }
 function revealAt(u, v, t, sun) {
   const r = Math.hypot((u * W - sun.x) / W, (v * SCENE_H - sun.y) / SCENE_H * 1.05);
-  const R = smooth(t, 2.55, 4.55) * 1.45 * (1 - smooth(t, 8.90, 10.30));
+  const R = smooth(t, 4.35, 7.50) * 1.45 * (1 - smooth(t, 12.30, 14.70));
   const edge = (fbm(u * 17 + 3, v * 17 + 11) - .5) * .16 + (fbm(u * 41, v * 41) - .5) * .07;
   return 1 - smooth(r, R + edge - .025, R + edge + .025);
 }
@@ -237,7 +239,7 @@ function ensureBg() {
 function drawScene(t) {
   const day = dayAt(t), S = { sun: sunGeom(t) };
   const ym = t < 1.9 ? MASK.y26 : MASK.y27;
-  const headA = smooth(t, 4.3, 5.5) * (1 - smooth(t, 8.5, 9.3));
+  const headA = smooth(t, 6.8, 8.4) * (1 - smooth(t, 11.6, 12.9));
   const yr = yearAt(t) + ' ';
   const ink = inkColor(day);
   ensureBg();
@@ -327,22 +329,23 @@ const CODE = [
   '    return text.index("0")',
   '',
   'def year(t):',
-  '    return FROM if t < 1.9 else TO',
+  '    return FROM if t < 2.6 else TO',
   '',
   'def sun(t):',
-  '    if t < 1.90: return 1.0',
-  '    if t < 2.55: return 1 - ease(t, 1.90, 2.55)',
-  '    if t < 4.55: return ease(t, 2.55, 4.55)',
-  '    if t < 8.90: return 1.0',
-  '    return 1 - ease(t, 8.90, 10.30)',
+  '    if t < 2.60: return 1.0',
+  '    if t < 3.70: return 1 - ease(t, 2.60, 3.70)',
+  '    if t < 4.35: return 0.0',
+  '    if t < 7.50: return ease(t, 4.35, 7.50)',
+  '    if t < 12.30: return 1.0',
+  '    return 1 - ease(t, 12.30, 14.70)',
   '',
   'def day(t):',
-  '    return ease(t, 2.55, 4.55) * (1 - ease(t, 8.90, 10.30))',
+  '    return ease(t, 4.35, 7.50) * (1 - ease(t, 12.30, 14.70))',
   '',
   'def reveal(u, v, t):',
   '    r = np.hypot(u - 0.5, (v - 0.45) * 0.6)',
   '    edge = fbm(u * 7, v * 7) * 0.10',
-  '    return r < ease(t, 2.55, 4.55) * 1.4 + edge',
+  '    return r < ease(t, 4.35, 7.50) * 1.4 + edge',
   '',
   'def glyph(b, text):',
   '    i = int(np.clip(b, 0, 0.999) * (len(text) - 1))',
@@ -357,10 +360,10 @@ const CODE = [
   '            frame.putpixel((i, j), tint(col, b))',
   '    return frame',
   '',
-  'for n in range(330):',
+  'for n in range(498):',
   '    draw(n / 30).save("frame_%03d.png" % n)'
 ];
-const KEY = [[0, 11], [1.15, 14], [1.95, 17], [2.6, 21], [4.5, 27], [5.4, 31], [8.9, 36], [10.2, 41], [11, 41]];
+const KEY = [[0, 11], [1.9, 14], [2.6, 17], [3.9, 21], [6.9, 27], [8.2, 31], [12.6, 36], [15.0, 41], [16.6, 41]];
 function activeLine(t) {
   for (let i = 1; i < KEY.length; i++) if (t < KEY[i][0]) { const a = KEY[i - 1], b = KEY[i]; return Math.round(mix(a[1], b[1], (t - a[0]) / (b[0] - a[0]))); }
   return KEY[KEY.length - 1][1];
@@ -417,9 +420,56 @@ function drawPanel(t) {
     paintLine(ctx, CODE[idx], 118, y);
   }
 }
+const GRAIN = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d'); const img = g.createImageData(256, 256);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + (Math.random() * 255 - 127) * .55;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return cv;
+})();
+let grainPat = null;
+function camera(t) {
+  const u = t / CFG.duration;
+  return {
+    z: 1 + .055 * Math.sin(Math.PI * u),
+    dx: 7 * Math.sin(2 * Math.PI * u + .6),
+    dy: 5 * Math.sin(2 * Math.PI * u * 1.4 + 2.1)
+  };
+}
 function draw(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const C = camera(t), sp = sunGeom(t);
+  ctx.save();
+  ctx.translate(W / 2 + C.dx, SCENE_H / 2 + C.dy);
+  ctx.scale(C.z, C.z);
+  ctx.translate(-W / 2, -SCENE_H / 2);
   drawScene(t);
+  ctx.restore();
+  const sx = W / 2 + C.dx + (sp.x - W / 2) * C.z, sy = SCENE_H / 2 + C.dy + (sp.y - SCENE_H / 2) * C.z, sr = sp.r * C.z;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W, SCENE_H); ctx.clip();
+  ctx.globalCompositeOperation = 'lighter';
+  const bl = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 3.6);
+  bl.addColorStop(0, 'rgba(255,238,196,' + (.26 * (.35 + .65 * sp.h)).toFixed(3) + ')');
+  bl.addColorStop(.45, 'rgba(255,196,138,' + (.1 * (.35 + .65 * sp.h)).toFixed(3) + ')');
+  bl.addColorStop(1, 'rgba(255,170,110,0)');
+  ctx.fillStyle = bl; ctx.fillRect(0, 0, W, SCENE_H);
+  ctx.globalCompositeOperation = 'source-over';
+  if (!grainPat) grainPat = ctx.createPattern(GRAIN, 'repeat');
+  ctx.globalAlpha = .055;
+  const ox = (Math.random() * 256) | 0, oy = (Math.random() * 256) | 0;
+  ctx.translate(-ox, -oy);
+  ctx.fillStyle = grainPat; ctx.fillRect(ox, oy, W, SCENE_H);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  const vg = ctx.createRadialGradient(W / 2, SCENE_H * .46, SCENE_H * .28, W / 2, SCENE_H * .46, SCENE_H * .92);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.52)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, SCENE_H);
+  ctx.restore();
   drawPanel(t);
 }
 const QS = new URLSearchParams(location.search);
