@@ -25,7 +25,7 @@ const CFG = {
   headline: 'happy new year',
   headline2: '"زهرة الجزائر"',
   message: 'a new light a new light a new light a new light a new light a new light ',
-  duration: 16.6
+  duration: 20.0
 };
 
 const W = 1080, H = 1920, SCENE_H = 1456, MW = W / 2, MH = SCENE_H / 2;
@@ -64,17 +64,36 @@ function pal(k, day) {
 
 /* ---------- timeline ---------- */
 function sunH(t) {
-  if (t < 2.60) return 1;
-  if (t < 3.70) return 1 - smooth(t, 2.60, 3.70);
-  if (t < 4.35) return 0;
-  if (t < 7.50) return smooth(t, 4.35, 7.50);
-  if (t < 12.30) return 1;
-  if (t < 14.70) return 1 - smooth(t, 12.30, 14.70);
-  if (t < 15.70) return 0;
-  return smooth(t, 15.70, 16.6);
+  if (t < 2.80) return 1;
+  if (t < 4.20) return 1 - smooth(t, 2.80, 4.20);
+  if (t < 9.40) return 0;
+  if (t < 10.60) return smooth(t, 9.40, 10.60);
+  if (t < 15.40) return 1;
+  if (t < 17.00) return 1 - smooth(t, 15.40, 17.00);
+  if (t < 18.60) return 0;
+  return smooth(t, 18.60, 20.0);
 }
-function yearAt(t) { return t < 2.60 ? CFG.from : CFG.to; }
-function dayAt(t) { return smooth(t, 4.35, 7.50) * (1 - smooth(t, 12.30, 14.70)); }
+function sunVis(t) {
+  if (t < 3.10) return 1;
+  if (t < 4.20) return 1 - smooth(t, 3.10, 4.20);
+  if (t < 9.40) return 0;
+  if (t < 10.20) return smooth(t, 9.40, 10.20);
+  if (t < 15.60) return 1;
+  if (t < 16.90) return 1 - smooth(t, 15.60, 16.90);
+  if (t < 18.60) return 0;
+  return smooth(t, 18.60, 19.70);
+}
+function moonGeom(t) {
+  const up = smooth(t, 4.85, 6.45);
+  return {
+    x: mix(W * 0.20, W * 0.31, up) + W * 0.115 * smooth(t, 6.45, 8.10),
+    y: mix(HORIZON_Y, SCENE_H * 0.245, up) - SCENE_H * 0.05 * smooth(t, 6.45, 8.10),
+    r: 82 * (.74 + .26 * up),
+    vis: smooth(t, 4.85, 5.65) * (1 - smooth(t, 8.10, 9.40))
+  };
+}
+function yearAt(t) { return t < 2.70 ? CFG.from : CFG.to; }
+function dayAt(t) { return smooth(t, 7.80, 10.80) * (1 - smooth(t, 15.40, 17.60)); }
 
 /* ---------- masks (digits, headline, silhouettes) ---------- */
 function newMask() { const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH; const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, MW, MH); g.scale(.5, .5); g.fillStyle = '#fff'; return { cv, g }; }
@@ -145,16 +164,18 @@ function sunGeom(t) {
   const h = sunH(t);
   return { x: SLOT_X[ZERO_SLOT], y: mix(HORIZON_Y, DIGIT_Y, h), r: SUN_R * (.62 + .38 * h), h };
 }
-function revealAt(u, v, t, sun) {
-  const r = Math.hypot((u * W - sun.x) / W, (v * SCENE_H - sun.y) / SCENE_H * 1.05);
-  const R = smooth(t, 4.35, 7.50) * 1.45 * (1 - smooth(t, 12.30, 14.70));
+function revealAt(u, v, t, sun, moon) {
+  const mw = moon ? moon.vis : 0;
+  const cx = mix(sun.x, moon.x, mw), cy = mix(sun.y, moon.y, mw);
+  const r = Math.hypot((u * W - cx) / W, (v * SCENE_H - cy) / SCENE_H * 1.05);
+  const R = smooth(t, 7.80, 10.80) * 1.45 * (1 - smooth(t, 15.40, 17.60));
   const edge = (fbm(u * 17 + 3, v * 17 + 11) - .5) * .16 + (fbm(u * 41, v * 41) - .5) * .07;
   return 1 - smooth(r, R + edge - .025, R + edge + .025);
 }
 function scene(u, v, t, S, day) {
   const col = [0, 0, 0];
   let b = 0, region = 0;
-  const sun = S.sun, dl = day * revealAt(u, v, t, sun);
+  const sun = S.sun, dl = day * revealAt(u, v, t, sun, S.moon);
   const dx = u * W - sun.x, dy = v * SCENE_H - sun.y, d = Math.hypot(dx, dy);
   if (v < VH) {
     const k = Math.pow(v / VH, 1.1);
@@ -180,18 +201,37 @@ function scene(u, v, t, S, day) {
     const fade = 1 - .38 * k;
     for (let c = 0; c < 3; c++) col[c] = base[c] * (.46 + .58 * band * streak * fade);
     b = (.46 + .54 * band * streak * fade) * (.18 + .8 * dl);
-    const gx = Math.abs(u * W - sun.x) / (W * (.06 + .16 * k));
+    const gl = mix(sun.x, S.moon.x, S.moon.vis * .9);
+    const gx = Math.abs(u * W - gl) / (W * (.06 + .16 * k));
     if (gx < 1) {
-      const sh = Math.pow(1 - gx, 1.4) * (.35 + .65 * Math.abs(Math.sin(v * 120 + fbm(u * 9, v * 40 + t * .5) * 5))) * (.35 + .65 * sun.h);
+      const wsh = Math.max(S.sunVis * (.35 + .65 * sun.h), S.moon.vis * .8);
+      const sh = Math.pow(1 - gx, 1.4) * (.35 + .65 * Math.abs(Math.sin(v * 120 + fbm(u * 9, v * 40 + t * .5) * 5))) * wsh;
       b = Math.min(1, b + sh * .75);
       for (let c = 0; c < 3; c++) col[c] = mix(col[c], [255, 236, 190][c], sh * .85);
     }
   }
-  const glow = Math.exp(-Math.pow(Math.max(0, d - sun.r) / (sun.r * .5), 2)) * .22 * (.3 + .7 * sun.h);
+  const sv = S.sunVis;
+  const glow = Math.exp(-Math.pow(Math.max(0, d - sun.r) / (sun.r * .5), 2)) * .22 * (.3 + .7 * sun.h) * sv;
   b += glow;
   for (let c = 0; c < 3; c++) col[c] = mix(col[c], [255, 186, 112][c], glow * .8);
-  if (d < sun.r + 1) {
-    const disk = 1 - smooth(d, sun.r - 2, sun.r + 1);
+  const mo = S.moon;
+  if (mo.vis > .01) {
+    const mdx = u * W - mo.x, mdy = v * SCENE_H - mo.y, md = Math.hypot(mdx, mdy);
+    const halo = Math.exp(-Math.pow(Math.max(0, md - mo.r) / (mo.r * 1.25), 2)) * .16 * mo.vis;
+    b += halo;
+    for (let c = 0; c < 3; c++) col[c] = mix(col[c], [200, 212, 240][c], halo * .85);
+    if (md < mo.r + 1) {
+      const cd = Math.hypot(mdx + mo.r * .40, mdy - mo.r * .26);
+      const lit = md < mo.r - 1 ? (cd > mo.r * .80 ? 1 : 0) : 0;
+      if (lit > 0) {
+        b = Math.max(b, .5 + .46 * lit);
+        for (let c = 0; c < 3; c++) col[c] = mix([132, 144, 184][c], [250, 251, 255][c], lit);
+      }
+      region = 3;
+    }
+  }
+  if (sv > .02 && d < sun.r + 1) {
+    const disk = (1 - smooth(d, sun.r - 2, sun.r + 1)) * sv;
     b = Math.max(b, disk * .95);
     const core = 1 - smooth(d, sun.r * .1, sun.r * .95);
     for (let c = 0; c < 3; c++) col[c] = mix(mix(col[c], [255, 164, 104][c], disk), [255, 248, 226][c], core * .95);
@@ -218,7 +258,7 @@ ctx.font = FONT;
 const CELL_W = Math.ceil(ctx.measureText('M').width);
 const CELL_H = 12.5;
 const COLS = Math.floor(W / CELL_W), ROWS = Math.floor(SCENE_H / CELL_H);
-const MSG = CFG.message, SUNW = 'sun sun sun ', SIL = ' . \u00b7 ';
+const MSG = CFG.message, SUNW = 'sun sun sun ', MOONW = 'moon moon moon ', SIL = ' . \u00b7 ';
 const colorCache = new Map();
 function css(key) {
   let v = colorCache.get(key);
@@ -237,9 +277,9 @@ function ensureBg() {
   bgCtx = bgCanvas.getContext('2d'); bgImg = bgCtx.createImageData(COLS, ROWS);
 }
 function drawScene(t) {
-  const day = dayAt(t), S = { sun: sunGeom(t) };
-  const ym = t < 1.9 ? MASK.y26 : MASK.y27;
-  const headA = smooth(t, 6.8, 8.4) * (1 - smooth(t, 11.6, 12.9));
+  const day = dayAt(t), S = { sun: sunGeom(t), moon: moonGeom(t), sunVis: sunVis(t) };
+  const flip = smooth(t, 2.20, 3.20);
+  const headA = smooth(t, 10.6, 12.2) * (1 - smooth(t, 14.8, 16.0));
   const yr = yearAt(t) + ' ';
   const ink = inkColor(day);
   ensureBg();
@@ -252,7 +292,7 @@ function drawScene(t) {
       let col = sc.col, b = sc.b, ramp = MSG, rb = b, tc = null;
       const sil = look(MASK.sil, u, v) > .5;
       if (sil) { col = [12, 9, 20]; tc = [8, 6, 14]; ramp = SIL; rb = 0; b = 0; }
-      else if (look(ym, u, v) > .5) { tc = ink; ramp = yr; rb = hash2(i * 1.7, j * 2.3); b = .05; }
+      else if (look((hash2(i * 2.7, j * 3.9) < flip) ? MASK.y27 : MASK.y26, u, v) > .5) { tc = ink; ramp = yr; rb = hash2(i * 1.7, j * 2.3); b = .05; }
       else if (sc.region === 2) { ramp = SUNW; rb = hash2(i * 4.4, j * 6.6); }
       bd[o] = col[0]; bd[o + 1] = col[1]; bd[o + 2] = col[2]; bd[o + 3] = 255;
       if (!tc) { const w = .1 + .32 * b; tc = [mix(col[0], 255, w), mix(col[1], 255, w), mix(col[2], 255, w)]; }
@@ -265,14 +305,16 @@ function drawScene(t) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(bgCanvas, 0, 0, W, SCENE_H);
   ctx.drawImage(SIL_CV, 0, 0);
-  const sp = S.sun;
-  const grd = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r * 1.04);
-  grd.addColorStop(0, 'rgba(255,251,238,0.98)');
-  grd.addColorStop(.72, 'rgba(255,244,216,0.96)');
-  grd.addColorStop(.93, 'rgba(255,196,138,0.92)');
-  grd.addColorStop(1, 'rgba(255,178,124,0.55)');
-  ctx.fillStyle = grd;
-  ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r * 1.04, 0, 6.2832); ctx.fill();
+  const sp = S.sun, sv = S.sunVis;
+  if (sv > .02) {
+    const grd = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r * 1.04);
+    grd.addColorStop(0, 'rgba(255,251,238,' + (.98 * sv).toFixed(3) + ')');
+    grd.addColorStop(.72, 'rgba(255,244,216,' + (.96 * sv).toFixed(3) + ')');
+    grd.addColorStop(.93, 'rgba(255,196,138,' + (.92 * sv).toFixed(3) + ')');
+    grd.addColorStop(1, 'rgba(255,178,124,' + (.55 * sv).toFixed(3) + ')');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r * 1.04, 0, 6.2832); ctx.fill();
+  }
   ctx.textBaseline = 'middle';
   ctx.font = FONT;
   for (let j = 0; j < ROWS; j++) {
@@ -329,23 +371,27 @@ const CODE = [
   '    return text.index("0")',
   '',
   'def year(t):',
-  '    return FROM if t < 2.6 else TO',
+  '    return FROM if t < 2.7 else TO',
   '',
   'def sun(t):',
-  '    if t < 2.60: return 1.0',
-  '    if t < 3.70: return 1 - ease(t, 2.60, 3.70)',
-  '    if t < 4.35: return 0.0',
-  '    if t < 7.50: return ease(t, 4.35, 7.50)',
-  '    if t < 12.30: return 1.0',
-  '    return 1 - ease(t, 12.30, 14.70)',
+  '    if t < 2.80: return 1.0',
+  '    if t < 4.20: return 1 - ease(t, 2.80, 4.20)',
+  '    if t < 9.40: return 0.0',
+  '    if t < 10.60: return ease(t, 9.40, 10.60)',
+  '    if t < 15.40: return 1.0',
+  '    return 1 - ease(t, 15.40, 17.00)',
+  '',
+  'def moon(t):',
+  '    rise = ease(t, 4.85, 6.45)',
+  '    return rise, ease(t, 4.85, 5.65) * (1 - ease(t, 8.10, 9.40))',
   '',
   'def day(t):',
-  '    return ease(t, 4.35, 7.50) * (1 - ease(t, 12.30, 14.70))',
+  '    return ease(t, 7.80, 10.80) * (1 - ease(t, 15.40, 17.60))',
   '',
   'def reveal(u, v, t):',
   '    r = np.hypot(u - 0.5, (v - 0.45) * 0.6)',
-  '    edge = fbm(u * 7, v * 7) * 0.10',
-  '    return r < ease(t, 4.35, 7.50) * 1.4 + edge',
+  '    edge = fbm(u * 17, v * 17) * 0.16',
+  '    return r < ease(t, 7.80, 10.80) * 1.45 + edge',
   '',
   'def glyph(b, text):',
   '    i = int(np.clip(b, 0, 0.999) * (len(text) - 1))',
@@ -360,10 +406,10 @@ const CODE = [
   '            frame.putpixel((i, j), tint(col, b))',
   '    return frame',
   '',
-  'for n in range(498):',
+  'for n in range(600):',
   '    draw(n / 30).save("frame_%03d.png" % n)'
 ];
-const KEY = [[0, 11], [1.9, 14], [2.6, 17], [3.9, 21], [6.9, 27], [8.2, 31], [12.6, 36], [15.0, 41], [16.6, 41]];
+const KEY = [[0, 10], [2.0, 13], [2.7, 16], [4.2, 20], [6.0, 28], [8.4, 32], [10.4, 36], [17.0, 44], [20.0, 44]];
 function activeLine(t) {
   for (let i = 1; i < KEY.length; i++) if (t < KEY[i][0]) { const a = KEY[i - 1], b = KEY[i]; return Math.round(mix(a[1], b[1], (t - a[0]) / (b[0] - a[0]))); }
   return KEY[KEY.length - 1][1];
